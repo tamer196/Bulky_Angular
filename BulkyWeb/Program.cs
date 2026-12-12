@@ -1,4 +1,5 @@
 using BulkyBook.DataAccess.Repositiry;
+using BulkyBookWeb.Configuration;
 using BulkyBook.DataAccess.Repositiry.IRepository;
 using BulkyBooks.DataAcces.Data;
 using BulkyBooks.DataAccess.Repositiry;
@@ -6,6 +7,7 @@ using BulkyBooks.DataAccess.Repositiry.IRepository;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using System.Text;
 
@@ -35,6 +37,13 @@ builder.Services.AddIdentity<IdentityUser, IdentityRole>()
     .AddEntityFrameworkStores<ApplicationDbContext>()
     .AddDefaultTokenProviders();
 
+// The JWT signing key comes from the environment (JWT__Secret) or user-secrets, never from a committed file.
+// The application refuses to start when it is missing, too short or a placeholder.
+builder.Services.AddSingleton<IValidateOptions<JwtOptions>, JwtOptionsValidator>();
+builder.Services.AddOptions<JwtOptions>()
+    .BindConfiguration(JwtOptions.SectionName)
+    .ValidateOnStart();
+
 // Adding Authentication
 builder.Services.AddAuthentication(options =>
 {
@@ -48,15 +57,22 @@ builder.Services.AddAuthentication(options =>
 {
     options.SaveToken = true;
     options.RequireHttpsMetadata = false;
-    options.TokenValidationParameters = new TokenValidationParameters()
-    {
-        ValidateIssuer = true,
-        ValidateAudience = true,
-        ValidAudience = builder.Configuration["JWT:ValidAudience"],
-        ValidIssuer = builder.Configuration["JWT:ValidIssuer"],
-        IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(builder.Configuration["JWT:Secret"]))
-    };
 });
+
+// Configure the validation parameters from the validated JwtOptions (resolved only after ValidateOnStart passed).
+builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
+    .Configure<IOptions<JwtOptions>>((options, jwt) =>
+    {
+        options.TokenValidationParameters = new TokenValidationParameters()
+        {
+            ValidateIssuer = true,
+            ValidateAudience = true,
+            ValidAudience = jwt.Value.ValidAudience,
+            ValidIssuer = jwt.Value.ValidIssuer,
+            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwt.Value.Secret!))
+        };
+    });
+
 var app = builder.Build();
 
 // Configure the HTTP request pipeline.
@@ -74,3 +90,6 @@ app.MapControllers();
 
 
 app.Run();
+
+// Makes the entry point visible to WebApplicationFactory in the integration tests.
+public partial class Program { }

@@ -4,6 +4,7 @@
     <TargetFramework>net8.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <UserSecretsId>bulky-angular-api-0b5c1f6e-7d1a-4a43-9c3e-53c0a1d2e8f4</UserSecretsId>
   </PropertyGroup>
 
   <ItemGroup>
