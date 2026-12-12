@@ -26,7 +26,7 @@ namespace BulkyBookWeb.Configuration
 
         // SHA-256 of the key that was committed to appsettings.json (PORT-53). It is public and compromised,
         // so it must never be accepted again. Only the hash is kept here, not the value.
-        private const string CompromisedKeySha256 = "67faaa5f54351bb17e2cc1cf8b2634dbbff9f1166f6688c745aab7c5930aab48";
+        private const string CompromisedKeySha256 = "67faaa5f54351bb17e2cc1cf8b2634dbbff9f1166f6688c745aab7c5930aab48"; // gitleaks:allow (SHA-256 of the revoked key, not a secret)
 
         public ValidateOptionsResult Validate(string? name, JwtOptions options)
         {
