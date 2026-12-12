@@ -1,0 +1,33 @@
+# Test runner: unit + integration tests against a real SQL Server. Exits with the test result.
+#   docker compose -f compose.test.yaml up --abort-on-container-exit --exit-code-from tests
+#   docker compose -f compose.test.yaml down -v
+services:
+  db:
+    image: mcr.microsoft.com/mssql/server:2022-CU16-ubuntu-22.04
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: ${TEST_DB_PASSWORD:-Test-Only-Passw0rd!}
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -Q \"SELECT 1\" || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 40
+      start_period: 90s
+
+  tests:
+    image: mcr.microsoft.com/dotnet/sdk:8.0.404
+    working_dir: /src
+    volumes:
+      - .:/src
+      - nuget-cache:/root/.nuget/packages
+    environment:
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+      ConnectionStrings__DefaultConnection: Server=db;Database=BulkyTest;User Id=sa;Password=${TEST_DB_PASSWORD:-Test-Only-Passw0rd!};TrustServerCertificate=True;Command Timeout=180
+    depends_on:
+      db:
+        condition: service_healthy
+    command: ["dotnet", "test", "tests/BulkyWeb.Tests/BulkyWeb.Tests.csproj", "--nologo"]
+
+volumes:
+  nuget-cache:
