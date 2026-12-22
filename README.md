@@ -1,6 +1,6 @@
 # Bulky_Angular (API)
 
-ASP.NET Core 8 Web API for the Bulky book shop (Identity, JWT, EF Core SQL Server, Swagger). The Angular front end lives in `Bulky_Angular_Front`.
+ASP.NET Core 10 Web API for the Bulky book shop (Identity, JWT, EF Core SQL Server, Swagger). The Angular front end lives in `Bulky_Angular_Front`.
 
 ## Configuration
 
