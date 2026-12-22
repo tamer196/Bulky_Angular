@@ -11,8 +11,8 @@ services:
       test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -Q \"SELECT 1\" || exit 1"]
       interval: 10s
       timeout: 5s
-      retries: 40
-      start_period: 90s
+      retries: 90          # SQL Server needs several minutes to start on a busy machine or a slow disk
+      start_period: 180s
 
   tests:
     image: mcr.microsoft.com/dotnet/sdk:8.0.404

@@ -1,0 +1,66 @@
+# shared: ci-dotnet v1.0.0 (tamer196/tamer196.github.io/shared), first slice: build + test only.
+# The Security scan, API docs, Deploy and Publish jobs of the template are added by the PRs that bring
+# their prerequisites (Dockerfile, trivy-secret.yaml, docs-site, OpenAPI contract): see PORT-29.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  SOLUTION: Bulky.sln
+  DOTNET_NOLOGO: "true"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+
+jobs:
+  backend:
+    name: Services (.NET)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      db:
+        image: mcr.microsoft.com/mssql/server:2022-CU16-ubuntu-22.04
+        env:
+          ACCEPT_EULA: "Y"
+          MSSQL_SA_PASSWORD: CiOnly-Passw0rd-1 # throwaway password of the CI test database, not a secret
+        ports:
+          - 1433:1433
+        options: >-
+          --health-cmd "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P $MSSQL_SA_PASSWORD -Q 'SELECT 1' || exit 1"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 40
+          --health-start-period 30s
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 8.0.x # becomes global.json when the repo moves to .NET 10
+      - name: Restore
+        run: dotnet restore "$SOLUTION"
+      - name: Build
+        run: dotnet build "$SOLUTION" --configuration Release --no-restore
+      - name: Test (unit + API integration tests against a real SQL Server)
+        env:
+          ConnectionStrings__DefaultConnection: Server=localhost,1433;Database=BulkyTest;User Id=sa;Password=CiOnly-Passw0rd-1;TrustServerCertificate=True;Command Timeout=180
+        run: >
+          dotnet test "$SOLUTION" --configuration Release --no-build
+          --logger "trx" --results-directory TestResults
+      - name: Upload test results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dotnet-test-results
+          path: TestResults/
+          retention-days: 14
