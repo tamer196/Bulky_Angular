@@ -1,6 +1,6 @@
-# shared: ci-dotnet v1.0.0 (tamer196/tamer196.github.io/shared), first slice: build + test only.
-# The Security scan, API docs, Deploy and Publish jobs of the template are added by the PRs that bring
-# their prerequisites (Dockerfile, trivy-secret.yaml, docs-site, OpenAPI contract): see PORT-29.
+# shared: ci-dotnet v1.0.2 (tamer196/tamer196.github.io/shared), partial: build + test + security scan.
+# The image scan, API docs, Deploy and Publish jobs of the template are added by the PRs that bring
+# their prerequisites (Dockerfile, docs-site, OpenAPI contract): see PORT-29.
 name: CI
 
 on:
@@ -20,6 +20,7 @@ env:
   SOLUTION: Bulky.sln
   DOTNET_NOLOGO: "true"
   DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+  TRIVY_IMAGE: aquasec/trivy:0.75.0@sha256:af6acf9a6b85dfe389a1941505c0ce9efef52a4719635e1a962f022a3d855daa
 
 jobs:
   backend:
@@ -64,3 +65,20 @@ jobs:
           name: dotnet-test-results
           path: TestResults/
           retention-days: 14
+
+  security:
+    name: Security scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Custom secret rules present (SEC-03)
+        run: test -f trivy-secret.yaml || { echo "::error::trivy-secret.yaml missing at the repo root (copy it from shared/)"; exit 1; }
+      - name: Scan repository (vulnerabilities, secrets incl. custom .NET rules, misconfigurations)
+        run: >
+          docker run --rm -v "$PWD:/repo" -w /repo "$TRIVY_IMAGE"
+          fs --scanners vuln,secret,misconfig --secret-config trivy-secret.yaml
+          --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --no-progress .
+      # The image build and scan steps of the template are added with the Dockerfile (next PR).
