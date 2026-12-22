@@ -15,7 +15,7 @@ services:
       start_period: 180s
 
   tests:
-    image: mcr.microsoft.com/dotnet/sdk:8.0.404
+    image: mcr.microsoft.com/dotnet/sdk:11.0.101
     working_dir: /src
     volumes:
       - .:/src
