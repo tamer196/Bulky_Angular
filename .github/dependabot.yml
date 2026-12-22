@@ -1,0 +1,22 @@
+# shared: dependabot v1.0.2 (tamer196/tamer196.github.io/shared)
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: monthly }
+    cooldown: { default-days: 7 }   # same 7-day cooldown as nuget; security updates are not delayed
+    groups: { actions: { patterns: ["*"] } }
+  - package-ecosystem: nuget
+    directory: /
+    schedule: { interval: monthly }
+    cooldown: { default-days: 7 }   # never propose a version younger than 7 days (SEC-07); security updates are not delayed
+    open-pull-requests-limit: 3
+    groups:
+      minor-and-patch: { update-types: [minor, patch] }
+  - package-ecosystem: docker
+    directory: /
+    schedule: { interval: monthly }
+    cooldown: { default-days: 7 }
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule: { interval: monthly }
