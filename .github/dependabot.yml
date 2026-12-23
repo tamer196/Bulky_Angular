@@ -17,6 +17,16 @@ updates:
     directory: /
     schedule: { interval: monthly }
     cooldown: { default-days: 7 }
-  - package-ecosystem: docker-compose
+    ignore:   # stay on the .NET 10 LTS line; a major move is a planned task (Project Handbook: .NET 10 LTS)
+      - dependency-name: "dotnet/sdk"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "dotnet/aspnet"
+        update-types: ["version-update:semver-major"]
+  - package-ecosystem: docker-compose   # images in compose files; wave 2: the pinned sha-* API tags (SEC-12, SEC-15)
     directory: /
     schedule: { interval: monthly }
+    ignore:
+      - dependency-name: "dotnet/sdk"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "dotnet/aspnet"
+        update-types: ["version-update:semver-major"]
