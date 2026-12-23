@@ -26,7 +26,8 @@ COPY --from=build /out .
 # Port 8080 (not a privileged port), run as the non-root user "app" that the base image provides.
 ENV ASPNETCORE_HTTP_PORTS=8080 DOTNET_CLI_TELEMETRY_OPTOUT=1
 EXPOSE 8080
-USER 1654:1654 # "app", the non-root user of the base image (numeric so that runAsNonRoot checks can verify it)
+# Numeric id of "app", the non-root user of the base image (numeric so that runAsNonRoot checks can verify it).
+USER 1654:1654
 
 # The first start applies the migrations before the port opens (minutes on a slow disk), hence the long start period.
 # The image has no curl or wget: probe /health/live with bash's /dev/tcp.
