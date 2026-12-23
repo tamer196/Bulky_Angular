@@ -1,5 +1,6 @@
 using BulkyBook.DataAccess.Repositiry;
 using BulkyBookWeb.Configuration;
+using BulkyBookWeb.Seeding;
 using BulkyBook.DataAccess.Repositiry.IRepository;
 using BulkyBooks.DataAcces.Data;
 using BulkyBooks.DataAccess.Repositiry;
@@ -21,7 +22,8 @@ builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
 builder.Services.AddDbContext<ApplicationDbContext>(options =>
-options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection")));
+    options.UseSqlServer(
+        ResolveConnectionString(builder.Configuration)));
 
 builder.Services.AddScoped<IUnitOfWork,UnitOfWork>();
 
@@ -39,6 +41,13 @@ builder.Services.AddIdentity<IdentityUser, IdentityRole>()
 
 // The JWT signing key comes from the environment (JWT__Secret) or user-secrets, never from a committed file.
 // The application refuses to start when it is missing, too short or a placeholder.
+// Start-up database work is opt-in (Database__MigrateOnStart, Seed__SampleData, Seed__DemoUsers); all of it is off by default.
+builder.Services.AddOptions<DatabaseOptions>().BindConfiguration(DatabaseOptions.SectionName);
+builder.Services.AddSingleton<IValidateOptions<SeedOptions>, SeedOptionsValidator>();
+builder.Services.AddOptions<SeedOptions>()
+    .BindConfiguration(SeedOptions.SectionName)
+    .ValidateOnStart();
+
 builder.Services.AddSingleton<IValidateOptions<JwtOptions>, JwtOptionsValidator>();
 builder.Services.AddOptions<JwtOptions>()
     .BindConfiguration(JwtOptions.SectionName)
@@ -83,13 +92,30 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseHttpsRedirection();
+app.UseStaticFiles(); // the sample book covers under /images/covers
 
 app.UseAuthorization();
 app.UseCors();
 app.MapControllers();
 
 
+if (DatabaseInitializer.IsRequested(app.Services))
+{
+    await DatabaseInitializer.InitializeAsync(app.Services);
+}
+
 app.Run();
+
+// No connection string is committed (appsettings.json has none): it comes from ConnectionStrings__DefaultConnection or user-secrets.
+static string ResolveConnectionString(IConfiguration configuration)
+{
+    var connectionString = configuration.GetConnectionString("DefaultConnection");
+    return string.IsNullOrWhiteSpace(connectionString)
+        ? throw new InvalidOperationException(
+            "Configuration error: ConnectionStrings__DefaultConnection is not set. " +
+            "Provide the SQL Server connection string through the ConnectionStrings__DefaultConnection environment variable or dotnet user-secrets.")
+        : connectionString;
+}
 
 // Makes the entry point visible to WebApplicationFactory in the integration tests.
 public partial class Program { }

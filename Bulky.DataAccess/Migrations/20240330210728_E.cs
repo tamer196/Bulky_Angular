@@ -10,25 +10,15 @@ namespace BulkyBooks.DataAcces.Migrations
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
-            migrationBuilder.DropColumn(
-                name: "City",
-                table: "AspNetUsers");
-
-            migrationBuilder.DropColumn(
-                name: "Name",
-                table: "AspNetUsers");
-
-            migrationBuilder.DropColumn(
-                name: "PostalCode",
-                table: "AspNetUsers");
-
-            migrationBuilder.DropColumn(
-                name: "State",
-                table: "AspNetUsers");
-
-            migrationBuilder.DropColumn(
-                name: "StreetAddress",
-                table: "AspNetUsers");
+            // PORT-29: these columns only exist on databases that were created by hand before ExtendIdentityUser
+            // (which adds them back right after this migration). On an empty database the unconditional DropColumn
+            // calls failed, so the migration chain could not be applied from scratch. Dropping only what exists
+            // keeps the result identical on old databases and makes the chain work on a new one.
+            foreach (var column in new[] { "City", "Name", "PostalCode", "State", "StreetAddress" })
+            {
+                migrationBuilder.Sql(
+                    $"IF COL_LENGTH(N'dbo.AspNetUsers', N'{column}') IS NOT NULL ALTER TABLE [dbo].[AspNetUsers] DROP COLUMN [{column}];");
+            }
         }
 
         /// <inheritdoc />
