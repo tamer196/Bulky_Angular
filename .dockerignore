@@ -1,0 +1,12 @@
+.git
+.github
+**/bin
+**/obj
+**/.vs
+.env
+.env.*
+!.env.example
+tests
+compose*.yaml
+**/*.md
+**/TestResults

@@ -1,6 +1,7 @@
 using BulkyBook.DataAccess.Repositiry;
 using BulkyBookWeb.Configuration;
 using BulkyBookWeb.Seeding;
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using BulkyBook.DataAccess.Repositiry.IRepository;
 using BulkyBooks.DataAcces.Data;
 using BulkyBooks.DataAccess.Repositiry;
@@ -14,6 +15,11 @@ using System.Text;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// Secrets can also arrive as files, one file per setting named like the environment variable (Docker/Kubernetes secrets style),
+// for example /run/keys/JWT__Secret. docker compose generates the JWT key and the database password this way, so nothing is committed.
+// The directory is optional; a file overrides the same setting from the environment.
+builder.Configuration.AddKeyPerFile(builder.Configuration["Secrets:Directory"] ?? "/run/keys", optional: true);
+
 // Add services to the container.
 
 builder.Services.AddControllers();
@@ -26,6 +32,10 @@ builder.Services.AddDbContext<ApplicationDbContext>(options =>
         ResolveConnectionString(builder.Configuration)));
 
 builder.Services.AddScoped<IUnitOfWork,UnitOfWork>();
+
+// /health/live: the process answers. /health/ready: the database answers too. Both are anonymous and return no details.
+builder.Services.AddHealthChecks()
+    .AddDbContextCheck<ApplicationDbContext>("database", tags: ["ready"]);
 
 builder.Services.AddCors(options =>
 {
@@ -97,6 +107,8 @@ app.UseStaticFiles(); // the sample book covers under /images/covers
 app.UseAuthorization();
 app.UseCors();
 app.MapControllers();
+app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false });
+app.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = check => check.Tags.Contains("ready") });
 
 
 if (DatabaseInitializer.IsRequested(app.Services))

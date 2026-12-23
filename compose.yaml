@@ -1,0 +1,80 @@
+# Local development stack: SQL Server + the API. From a clean clone:
+#   cp .env.example .env && docker compose up --build
+# API: http://localhost:3041 (Swagger UI at /swagger in Development). Stop and wipe: docker compose down -v
+#
+# No secret is committed. The one-shot "keys" service generates the JWT signing key and the SQL Server password
+# once, into the named volume "keys". The API reads them as files (/run/keys), SQL Server reads its password from
+# the same volume. Set JWT__Secret in .env to use your own key instead of a generated one.
+#
+# The demo users and sample data are for LOCAL USE ONLY (shared, public demo password). Never expose this stack.
+services:
+  keys:
+    image: mcr.microsoft.com/dotnet/aspnet:10.0.16-noble
+    user: "0"
+    restart: "no"
+    environment:
+      JWT_SECRET_OVERRIDE: ${JWT__Secret:-}
+    volumes:
+      - keys:/keys
+    entrypoint: ["sh", "-ec"]
+    command:
+      - |
+        d=/keys
+        if [ ! -s $$d/sa_password ]; then
+          printf 'Aa1-%s' "$$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')" > $$d/sa_password
+        fi
+        if [ -n "$$JWT_SECRET_OVERRIDE" ]; then
+          printf '%s' "$$JWT_SECRET_OVERRIDE" > $$d/JWT__Secret
+        elif [ ! -s $$d/JWT__Secret ]; then
+          head -c 48 /dev/urandom | base64 -w0 > $$d/JWT__Secret
+        fi
+        printf 'Server=db;Database=Bulky;User Id=sa;Password=%s;TrustServerCertificate=True' "$$(cat $$d/sa_password)" > $$d/ConnectionStrings__DefaultConnection
+        # Each file is readable only by the user that needs it: SQL Server (10001) its password, the API (1654) its key and connection string.
+        chown 10001:10001 $$d/sa_password
+        chown 1654:1654 $$d/JWT__Secret $$d/ConnectionStrings__DefaultConnection
+        chmod 0400 $$d/*
+
+  db:
+    image: mcr.microsoft.com/mssql/server:2022-CU16-ubuntu-22.04
+    depends_on:
+      keys:
+        condition: service_completed_successfully
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_MEMORY_LIMIT_MB: ${DB_MEMORY_LIMIT_MB:-2048}
+    command: ["/bin/bash", "-c", "MSSQL_SA_PASSWORD=\"$$(cat /keys/sa_password)\" exec /opt/mssql/bin/sqlservr"]
+    volumes:
+      - dbdata:/var/opt/mssql
+      - keys:/keys:ro
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P \"$$(cat /keys/sa_password)\" -Q 'SELECT 1' || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 90
+      start_period: 180s
+
+  api:
+    build:
+      context: .
+      dockerfile: BulkyWeb/Dockerfile
+    image: bulky-api:dev
+    depends_on:
+      keys:
+        condition: service_completed_successfully
+      db:
+        condition: service_healthy
+    ports:
+      - "${API_PORT:-3041}:8080"
+    environment:
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Development}
+      Database__MigrateOnStart: ${Database__MigrateOnStart:-true}
+      Seed__SampleData: ${Seed__SampleData:-true}
+      Seed__DemoUsers: ${Seed__DemoUsers:-true}
+      Seed__DemoPassword: ${Seed__DemoPassword:-}
+    volumes:
+      - keys:/run/keys:ro
+    restart: unless-stopped
+
+volumes:
+  keys:
+  dbdata:
