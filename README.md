@@ -11,7 +11,7 @@ cp .env.example .env
 docker compose up --build
 ```
 
-- API: <http://localhost:3041> (change the port with `API_PORT` in `.env`). Swagger UI at `/swagger`, health at `/health/live` and `/health/ready`.
+- API: <http://localhost:3041> (change the port with `API_PORT` in `.env`). It is published on `127.0.0.1` only (`API_BIND`), because the demo accounts have a public password: do not widen it. Swagger UI at `/swagger`, health at `/health/live` and `/health/ready`.
 - SQL Server and the API start with health checks. On the first start the migrations run and invented sample data loads once: 6 sample categories, 24 books with cover images (`/images/covers/`), 2 companies and the demo users `admin@example.com`, `employee@example.com`, `company@example.com` and `customer@example.com`. Their shared password is `Seed__DemoPassword` in `.env.example` (**public, local use only: never expose this stack**).
 - No secret is committed. The one-shot `keys` service generates the JWT signing key and the SQL Server password into a named volume on the first start. Set `JWT__Secret` in `.env` to use your own key.
 - The first start can take several minutes on a slow machine (SQL Server starts, then the migrations run). Restarts are quick and change nothing.
