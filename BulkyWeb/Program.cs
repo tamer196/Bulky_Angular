@@ -1,5 +1,7 @@
 using BulkyBook.DataAccess.Repositiry;
 using BulkyBookWeb.Configuration;
+using BulkyBookWeb.Contracts;
+using BulkyBooks.Utility;
 using BulkyBookWeb.Seeding;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using BulkyBook.DataAccess.Repositiry.IRepository;
@@ -37,13 +39,23 @@ builder.Services.AddScoped<IUnitOfWork,UnitOfWork>();
 builder.Services.AddHealthChecks()
     .AddDbContextCheck<ApplicationDbContext>("database", tags: ["ready"]);
 
+// Errors are RFC 9457 problem details; unhandled exceptions become a 500 without the exception message.
+builder.Services.AddProblemDetails();
+builder.Services.AddSingleton(TimeProvider.System);
+
+// CORS is limited to the configured front-end origin(s): Cors__AllowedOrigins, comma separated. Nothing configured = no cross-origin access.
+var allowedOrigins = (builder.Configuration["Cors:AllowedOrigins"] ?? "")
+    .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 builder.Services.AddCors(options =>
 {
-    options.AddDefaultPolicy(builder =>
-        builder.AllowAnyOrigin()
-               .AllowAnyMethod()
-               .AllowAnyHeader());
+    if (allowedOrigins.Length > 0)
+    {
+        options.AddDefaultPolicy(policy => policy.WithOrigins(allowedOrigins).AllowAnyMethod().AllowAnyHeader());
+    }
 });
+
+builder.Services.AddAuthorizationBuilder()
+    .AddPolicy(Policies.CatalogueManager, policy => policy.RequireRole(SD.Role_Admin, SD.Role_Employee));
 
 builder.Services.AddIdentity<IdentityUser, IdentityRole>()
     .AddEntityFrameworkStores<ApplicationDbContext>()
@@ -82,19 +94,28 @@ builder.Services.AddAuthentication(options =>
 builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
     .Configure<IOptions<JwtOptions>>((options, jwt) =>
     {
+        // Strict validation (SEC-09): issuer, audience, lifetime and signing key, only HS256, at most 1 minute of clock skew.
         options.TokenValidationParameters = new TokenValidationParameters()
         {
             ValidateIssuer = true,
             ValidateAudience = true,
+            ValidateLifetime = true,
+            RequireExpirationTime = true,
+            ValidateIssuerSigningKey = true,
             ValidAudience = jwt.Value.ValidAudience,
             ValidIssuer = jwt.Value.ValidIssuer,
-            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwt.Value.Secret!))
+            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwt.Value.Secret!)),
+            ValidAlgorithms = [SecurityAlgorithms.HmacSha256],
+            ClockSkew = TimeSpan.FromMinutes(1),
         };
     });
 
 var app = builder.Build();
 
 // Configure the HTTP request pipeline.
+app.UseExceptionHandler();   // unhandled exception -> 500 problem details, no stack trace or message
+app.UseStatusCodePages();    // bare 401/403/404 -> problem details
+
 if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();
@@ -104,8 +125,9 @@ if (app.Environment.IsDevelopment())
 app.UseHttpsRedirection();
 app.UseStaticFiles(); // the sample book covers under /images/covers
 
-app.UseAuthorization();
 app.UseCors();
+app.UseAuthentication();
+app.UseAuthorization();
 app.MapControllers();
 app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false });
 app.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = check => check.Tags.Contains("ready") });

@@ -37,13 +37,13 @@ public class JwtStartupTests : IClassFixture<SqlDatabaseFixture>
         using var factory = _database.CreateFactory(SqlDatabaseFixture.RandomSecret());
         using var client = factory.CreateClient();
 
-        var anonymous = await client.GetAsync("/api/Category");
+        var anonymous = await client.GetAsync("/api/cart");
         Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
 
         var token = await LoginAsync(client);
 
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
-        var protectedCall = await client.GetAsync("/api/Category");
+        var protectedCall = await client.GetAsync("/api/cart");
         Assert.Equal(HttpStatusCode.OK, protectedCall.StatusCode);
     }
 
@@ -61,7 +61,7 @@ public class JwtStartupTests : IClassFixture<SqlDatabaseFixture>
         using var verifierClient = verifier.CreateClient();
         verifierClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
 
-        var response = await verifierClient.GetAsync("/api/Category");
+        var response = await verifierClient.GetAsync("/api/cart");
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }

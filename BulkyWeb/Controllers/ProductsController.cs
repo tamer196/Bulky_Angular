@@ -1,179 +1,114 @@
-﻿using BulkyBook.DataAccess.Repositiry.IRepository;
+using BulkyBook.DataAccess.Repositiry.IRepository;
 using BulkyBook.Models;
-using BulkyBooks.Models;
+using BulkyBookWeb.Contracts;
+using BulkyBooks.DataAcces.Data;
 using Microsoft.AspNetCore.Authorization;
-using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 
 namespace BulkyBookWeb.Controllers
 {
-    [Route("api/[controller]")]
+    /// <summary>The book catalogue. Reading is public; changing it needs the Admin or Employee role.</summary>
     [ApiController]
-    public class ProductsController : ControllerBase
+    [Route("api/products")]
+    public class ProductsController : ApiControllerBase
     {
-        private IUnitOfWork _unitOfWork;
-        public ProductsController(IUnitOfWork unitOfWork)
+        private readonly IUnitOfWork _unitOfWork;
+        private readonly ApplicationDbContext _db;
+
+        public ProductsController(IUnitOfWork unitOfWork, ApplicationDbContext db)
         {
             _unitOfWork = unitOfWork;
+            _db = db;
         }
 
-        [HttpGet(Name = "GetProducts")]
-        public IActionResult Get()
+        /// <summary>Lists books, paged, optionally of one category.</summary>
+        [HttpGet(Name = "ListProducts")]
+        [AllowAnonymous]
+        public ActionResult<PagedResponse<Product>> List([FromQuery] PageQuery paging, [FromQuery] int? categoryId)
         {
-            try
-            {
-                var products = _unitOfWork.product.GetAll(includeProperties : "Category").ToList();
-                return Ok(products);
-            }
-            catch (Exception ex)
-            {
-                return StatusCode(StatusCodes.Status500InternalServerError, "Failed to retrieve products. " + ex.Message);
-            }
+            var (items, total) = _unitOfWork.product.GetPage(
+                p => p.Id, paging.Page, paging.PageSize,
+                categoryId is null ? null : p => p.CategoryId == categoryId,
+                includeProperties: "Category");
+            return new PagedResponse<Product>(items, paging.Page, paging.PageSize, total);
         }
 
-        [Authorize]
-        [HttpPost("Create", Name = "CreateProduct")]
-        public IActionResult Create([FromForm] Product product,IFormFile file)
+        [HttpGet("{id:int}", Name = "GetProduct")]
+        [AllowAnonymous]
+        public ActionResult<Product> Get(int id)
         {
-            try
-            {
-                if (!ModelState.IsValid)
-                {
-                    return BadRequest(ModelState);
-                }
-
-               
-                if (product.ListPrice <= 0 || product.Price <= 0 || product.Price50 <= 0 || product.Price100 <= 0)
-                {
-                    return BadRequest("Prices must be greater than zero.");
-                }
-
-
-                if(file != null)
-                {
-                    string fileName = Guid.NewGuid().ToString() + Path.GetExtension(file.FileName);
-                    string angularProductPath = @"D:\tamer\bulky_front\Bulky_Angular_Front\bulky\src\assets\images\products";
-
-                    using(FileStream angularFileStream = new FileStream(Path.Combine(angularProductPath, fileName), FileMode.Create))
-                    {
-                        file.CopyTo(angularFileStream);
-                    }
-
-                    product.ImageUrl = "assets/images/products/" + fileName;
-                }
-
-                _unitOfWork.product.Add(product);
-                _unitOfWork.Save();
-
-                return Ok();
-            }
-            catch (Exception ex)
-            {
-                return StatusCode(StatusCodes.Status500InternalServerError, "Failed to create product. " + ex.Message);
-            }
+            var product = _unitOfWork.product.Get(p => p.Id == id, includeProperties: "Category");
+            return product is null ? NotFound() : product;
         }
 
-        [Authorize]
-        [HttpPost("Update", Name = "UpdateProduct")]
-        public IActionResult Update([FromForm] Product product, IFormFile file)
+        [HttpPost(Name = "CreateProduct")]
+        [Authorize(Policy = Policies.CatalogueManager)]
+        public ActionResult<Product> Create([FromBody] ProductRequest request)
         {
-            try
-            {
-                if (!ModelState.IsValid)
-                {
-                    return BadRequest(ModelState);
-                }
+            if (!CategoryExists(request.CategoryId))
+                return CategoryNotFound();
 
-                if (product.Id == 0)
-                {
-                    return BadRequest("Product ID cannot be zero.");
-                }
+            var product = new Product();
+            Apply(request, product);
+            _unitOfWork.product.Add(product);
+            _unitOfWork.Save();
 
-                var existingProduct = _unitOfWork.product.Get(prod => prod.Id == product.Id);
-                if (existingProduct == null)
-                {
-                    return NotFound("Product not found.");
-                }
-
-                if (product.ListPrice <= 0 || product.Price <= 0 || product.Price50 <= 0 || product.Price100 <= 0)
-                {
-                    return BadRequest("Prices must be greater than zero.");
-                }
-
-                if (file != null)
-                {
-                    string fileName = Guid.NewGuid().ToString() + Path.GetExtension(file.FileName);
-                    string oldAngularProductPath = @"D:\tamer\bulky_front\Bulky_Angular_Front\bulky\src\";
-
-                    if (!string.IsNullOrEmpty(existingProduct.ImageUrl))
-                    {
-                        var oldImagePath = Path.Combine(oldAngularProductPath, existingProduct.ImageUrl.TrimStart('\\'));
-
-                        if(System.IO.File.Exists(oldImagePath))
-                        {
-                            System.IO.File.Delete(oldImagePath);
-                        }
-
-                    }
-
-                    string angularProductPath = @"D:\tamer\bulky_front\Bulky_Angular_Front\bulky\src\assets\images\products";
-
-                    using (FileStream angularFileStream = new FileStream(Path.Combine(angularProductPath, fileName), FileMode.Create))
-                    {
-                        file.CopyTo(angularFileStream);
-                    }
-
-                    product.ImageUrl = "assets/images/products/" + fileName;
-                }
-
-                _unitOfWork.Detach(existingProduct);
-
-                _unitOfWork.product.Update(product);
-                _unitOfWork.Save();
-
-                return Ok();
-            }
-            catch (Exception ex)
-            {
-                return StatusCode(StatusCodes.Status500InternalServerError, "Failed to update product. " + ex.Message);
-            }
+            return CreatedAtRoute("GetProduct", new { id = product.Id }, product);
         }
 
+        [HttpPut("{id:int}", Name = "UpdateProduct")]
+        [Authorize(Policy = Policies.CatalogueManager)]
+        public ActionResult<Product> Update(int id, [FromBody] ProductRequest request)
+        {
+            var product = _unitOfWork.product.Get(p => p.Id == id, tracked: true);
+            if (product is null)
+                return NotFound();
+            if (!CategoryExists(request.CategoryId))
+                return CategoryNotFound();
 
-        [Authorize]
-        [HttpDelete("Delete", Name = "DeleteProduct")]
+            Apply(request, product);
+            _unitOfWork.Save();
+
+            return product;
+        }
+
+        [HttpDelete("{id:int}", Name = "DeleteProduct")]
+        [Authorize(Policy = Policies.CatalogueManager)]
         public IActionResult Delete(int id)
         {
-            try
-            {
-                var product = _unitOfWork.product.Get(prod => prod.Id == id);
+            var product = _unitOfWork.product.Get(p => p.Id == id, tracked: true);
+            if (product is null)
+                return NotFound();
 
-                if (product == null)
-                    return NotFound("Product not found.");
+            // The database cascades deletes from a book to cart items and order lines, which would silently destroy order history.
+            if (_db.ShoppingCart.Any(c => c.ProductId == id) || _db.OrderDetail.Any(d => d.ProductId == id))
+                return Conflict("The book is in use", "The book is in a cart or on an order and cannot be deleted.");
 
-                string angularProductPath = @"D:\tamer\bulky_front\Bulky_Angular_Front\bulky\src\";
+            _unitOfWork.product.Remove(product);
+            _unitOfWork.Save();
 
-                if (!string.IsNullOrEmpty(product.ImageUrl))
-                {
-                    var oldImagePath = Path.Combine(angularProductPath, product.ImageUrl.TrimStart('\\'));
+            return NoContent();
+        }
 
-                    if (System.IO.File.Exists(oldImagePath))
-                    {
-                        System.IO.File.Delete(oldImagePath);
-                    }
+        private bool CategoryExists(int? categoryId) =>
+            categoryId is not null && _unitOfWork.category.Get(c => c.Id == categoryId) is not null;
 
-                }
+        private ActionResult CategoryNotFound() =>
+            ValidationProblem(new ValidationProblemDetails(
+                new Dictionary<string, string[]> { [nameof(ProductRequest.CategoryId)] = ["The category does not exist."] }));
 
-
-                _unitOfWork.product.Remove(product);
-                _unitOfWork.Save();
-
-                return Ok();
-            }
-            catch (Exception ex)
-            {
-                return StatusCode(StatusCodes.Status500InternalServerError, "Failed to delete category. " + ex.Message);
-            }
+        private static void Apply(ProductRequest request, Product product)
+        {
+            product.Title = request.Title;
+            product.Description = request.Description ?? "";
+            product.ISBN = request.ISBN;
+            product.Author = request.Author;
+            product.ListPrice = request.ListPrice;
+            product.Price = request.Price;
+            product.Price50 = request.Price50;
+            product.Price100 = request.Price100;
+            product.CategoryId = request.CategoryId;
+            product.ImageUrl = request.ImageUrl ?? product.ImageUrl ?? "";
         }
     }
 }

@@ -1,198 +1,102 @@
-﻿using BulkyBook.DataAccess.Repositiry.IRepository;
+using BulkyBook.DataAccess.Repositiry.IRepository;
+using BulkyBookWeb.Contracts;
 using BulkyBooks.Models;
-using BulkyBooks.Utility;
 using Microsoft.AspNetCore.Authorization;
-using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
-using System.Security.Claims;
 
 namespace BulkyBookWeb.Controllers
 {
-    [Authorize]
-    [Route("api/[controller]")]
+    /// <summary>The signed-in user's shopping cart. Every operation is limited to the caller's own items.</summary>
     [ApiController]
-    public class CartController : ControllerBase
+    [Route("api/cart")]
+    [Authorize]
+    public class CartController : ApiControllerBase
     {
+        private const int MaxCount = 1000;
 
-        private IUnitOfWork _unitOfWork;
-        private readonly UserManager<IdentityUser> _userManager;
+        private readonly IUnitOfWork _unitOfWork;
 
-        public CartController(IUnitOfWork unitOfWork, UserManager<IdentityUser> userManager)
+        public CartController(IUnitOfWork unitOfWork) => _unitOfWork = unitOfWork;
+
+        [HttpGet(Name = "GetCart")]
+        public ActionResult<CartResponse> Get()
         {
-            _unitOfWork = unitOfWork;
-            _userManager = userManager;
+            if (CurrentUserId is not { } userId)
+                return Unauthorized();
+
+            var items = _unitOfWork.shoppingCart
+                .GetAll(c => c.ApplicationUserId == userId, includeProperties: "Product")
+                .OrderBy(c => c.Id)
+                .Select(ToResponse)
+                .ToList();
+
+            return new CartResponse(items, Math.Round(items.Sum(i => i.LineTotal), 2));
         }
 
-        [HttpPost("Add", Name = "AddToCart")]
-        public async Task<IActionResult> AddToCart(ShoppingCart shoppingCart)
+        /// <summary>Adds a book. If it is already in the cart the counts are added (up to 1000) and 200 is returned instead of 201.</summary>
+        [HttpPost("items", Name = "AddCartItem")]
+        public ActionResult<CartItemResponse> AddItem([FromBody] CartItemAddRequest request)
         {
-            try
+            if (CurrentUserId is not { } userId)
+                return Unauthorized();
+            if (_unitOfWork.product.Get(p => p.Id == request.ProductId) is null)
+                return ValidationProblem(new ValidationProblemDetails(
+                    new Dictionary<string, string[]> { [nameof(CartItemAddRequest.ProductId)] = ["The book does not exist."] }));
+
+            var existing = _unitOfWork.shoppingCart.Get(c => c.ApplicationUserId == userId && c.ProductId == request.ProductId, tracked: true);
+            if (existing is not null)
             {
-
-                if (!ModelState.IsValid)
-                {
-                    return BadRequest(ModelState);
-                }
-
-
-                var claimsIdentity = (ClaimsIdentity)User.Identity;
-                var userId = claimsIdentity.FindFirst("User ID").Value;
-                shoppingCart.ApplicationUserId = userId;
-
-                ShoppingCart cartFromDb = _unitOfWork.shoppingCart.Get(u => u.ApplicationUserId == userId &&
-                u.ProductId == shoppingCart.ProductId);
-
-                if (cartFromDb != null)
-                {
-                    //shopping cart exists
-                    cartFromDb.Count += shoppingCart.Count;
-                    _unitOfWork.shoppingCart.Update(cartFromDb);
-                    _unitOfWork.Save();
-                }
-                else
-                {
-                    //add cart record
-                    _unitOfWork.shoppingCart.Add(shoppingCart);
-                    _unitOfWork.Save();
-                }
-                return Ok();
+                existing.Count = Math.Min(MaxCount, existing.Count + request.Count);
+                _unitOfWork.Save();
+                return ToResponse(Load(existing.Id, userId)!);
             }
-            catch (Exception ex)
-            {
-                return StatusCode(StatusCodes.Status500InternalServerError, "Failed to create product. " + ex.Message);
-            }
+
+            var item = new ShoppingCart { ApplicationUserId = userId, ProductId = request.ProductId, Count = request.Count };
+            _unitOfWork.shoppingCart.Add(item);
+            _unitOfWork.Save();
+
+            return CreatedAtRoute("GetCart", null, ToResponse(Load(item.Id, userId)!));
         }
 
-
-
-        [HttpGet("GetCartOrders", Name = "GetCartOrders")]
-        public IActionResult GetCartOrders()
+        /// <summary>Sets the quantity of one of the caller's items. Use DELETE to remove it.</summary>
+        [HttpPut("items/{id:int}", Name = "UpdateCartItem")]
+        public ActionResult<CartItemResponse> UpdateItem(int id, [FromBody] CartItemUpdateRequest request)
         {
-            try
-            {
-                var products = _unitOfWork.product.GetAll(includeProperties: "Category").ToList();
-                var claimsIdentity = (ClaimsIdentity)User.Identity;
-                var userId = claimsIdentity.FindFirst("User ID").Value;
-                var shoppingCartVM = new ShoppingCartVM()
-                {
-                    ShoppingCartList = _unitOfWork.shoppingCart.GetAll(u => u.ApplicationUserId == userId, includeProperties: "Product").ToList()
-                };
+            if (CurrentUserId is not { } userId)
+                return Unauthorized();
 
-                foreach (var cart in shoppingCartVM.ShoppingCartList)
-                {
-                    cart.Price = GetPriceBasedOnQuantity(cart);
-                    shoppingCartVM.OrderTotal += (cart.Price * cart.Count);
-                }
+            var item = _unitOfWork.shoppingCart.Get(c => c.Id == id && c.ApplicationUserId == userId, tracked: true);
+            if (item is null)
+                return NotFound();
 
-                return Ok(shoppingCartVM);
-            }
-            catch (Exception ex)
-            {
-                return StatusCode(StatusCodes.Status500InternalServerError, "Failed to retrieve products. " + ex.Message);
-            }
+            item.Count = request.Count;
+            _unitOfWork.Save();
+            return ToResponse(Load(id, userId)!);
         }
 
-
-        [HttpDelete("Pluse", Name = "Pluse")]
-        public IActionResult Pluse(int id)
+        [HttpDelete("items/{id:int}", Name = "RemoveCartItem")]
+        public IActionResult RemoveItem(int id)
         {
-            try
-            {
-                var cart = _unitOfWork.shoppingCart.Get(u => u.Id == id);
-                if (cart != null)
-                {
-                    cart.Count += 1;
-                    _unitOfWork.shoppingCart.Update(cart);
-                    _unitOfWork.Save();
-                    return Ok();
-                }
-                else
-                {
-                    return BadRequest();
-                }
+            if (CurrentUserId is not { } userId)
+                return Unauthorized();
 
-            }
-            catch (Exception ex)
-            {
-                return StatusCode(StatusCodes.Status500InternalServerError, "Failed to Increase Item. " + ex.Message);
-            }
+            var item = _unitOfWork.shoppingCart.Get(c => c.Id == id && c.ApplicationUserId == userId, tracked: true);
+            if (item is null)
+                return NotFound();
+
+            _unitOfWork.shoppingCart.Remove(item);
+            _unitOfWork.Save();
+            return NoContent();
         }
 
-        [HttpDelete("Minus", Name = "Minus")]
-        public IActionResult Minus(int id)
+        private ShoppingCart? Load(int id, string userId) =>
+            _unitOfWork.shoppingCart.Get(c => c.Id == id && c.ApplicationUserId == userId, includeProperties: "Product");
+
+        private static CartItemResponse ToResponse(ShoppingCart item)
         {
-            try
-            {
-                var cart = _unitOfWork.shoppingCart.Get(u => u.Id == id);
-                if (cart != null)
-                {
-                    if (cart.Count <= 1)
-                    {
-                        _unitOfWork.shoppingCart.Remove(cart);
-                    }
-                    else
-                    {
-                        cart.Count -= 1;
-                        _unitOfWork.shoppingCart.Update(cart);
-                    }
-                    _unitOfWork.Save();
-                    return Ok();
-                }
-                else
-                {
-                    return BadRequest();
-                }
-
-            }
-            catch (Exception ex)
-            {
-                return StatusCode(StatusCodes.Status500InternalServerError, "Failed to Decrease Item. " + ex.Message);
-            }
-        }
-
-        [HttpDelete("Delete", Name = "Delete")]
-        public IActionResult Delete(int id)
-        {
-            try
-            {
-                var cart = _unitOfWork.shoppingCart.Get(u => u.Id == id);
-                if (cart != null)
-                {
-                    _unitOfWork.shoppingCart.Remove(cart);
-                    _unitOfWork.Save();
-                    return Ok();
-                }
-                else
-                {
-                    return BadRequest();
-                }
-
-            }
-            catch (Exception ex)
-            {
-                return StatusCode(StatusCodes.Status500InternalServerError, "Failed to Delete Item. " + ex.Message);
-            }
-        }
-
-
-        private double GetPriceBasedOnQuantity(ShoppingCart shoppingCart)
-        {
-            if (shoppingCart.Count <= 50)
-            {
-                return shoppingCart.Product.Price;
-            }
-            else
-            {
-                if (shoppingCart.Count <= 100)
-                {
-                    return shoppingCart.Product.Price50;
-                }
-                else
-                {
-                    return shoppingCart.Product.Price100;
-                }
-            }
+            var unitPrice = item.Count <= 50 ? item.Product.Price : item.Count <= 100 ? item.Product.Price50 : item.Product.Price100;
+            return new CartItemResponse(
+                item.Id, item.ProductId, item.Product.Title, item.Product.ImageUrl, item.Count, unitPrice, Math.Round(unitPrice * item.Count, 2));
         }
     }
 }
