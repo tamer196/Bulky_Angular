@@ -1,6 +1,6 @@
-# shared: ci-dotnet v1.0.2 (tamer196/tamer196.github.io/shared), partial: build + test + security scan.
-# The image scan, API docs, Deploy and Publish jobs of the template are added by the PRs that bring
-# their prerequisites (Dockerfile, docs-site, OpenAPI contract): see PORT-29.
+# shared: ci-dotnet v1.0.2 (tamer196/tamer196.github.io/shared), partial: build + test + security scan with image scan.
+# The API docs, Deploy and Publish jobs of the template are added by the PRs that bring
+# their prerequisites (docs-site, OpenAPI contract): see PORT-29.
 name: CI
 
 on:
@@ -20,6 +20,8 @@ env:
   SOLUTION: Bulky.sln
   DOTNET_NOLOGO: "true"
   DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+  DOCKERFILE: BulkyWeb/Dockerfile
+  IMAGE: ghcr.io/tamer196/bulky_angular        # ghcr.io/tamer196/<repo name in lowercase>
   TRIVY_IMAGE: aquasec/trivy:0.75.0@sha256:af6acf9a6b85dfe389a1941505c0ce9efef52a4719635e1a962f022a3d855daa
 
 jobs:
@@ -81,4 +83,9 @@ jobs:
           docker run --rm -v "$PWD:/repo" -w /repo "$TRIVY_IMAGE"
           fs --scanners vuln,secret,misconfig --secret-config trivy-secret.yaml
           --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --no-progress .
-      # The image build and scan steps of the template are added with the Dockerfile (next PR).
+      - name: Build image
+        run: docker build --file "$DOCKERFILE" --tag api:ci .
+      - name: Scan image
+        run: >
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock "$TRIVY_IMAGE"
+          image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --no-progress api:ci
