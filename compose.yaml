@@ -74,6 +74,7 @@ services:
       Seed__SampleData: ${Seed__SampleData:-true}
       Seed__DemoUsers: ${Seed__DemoUsers:-true}
       Seed__DemoPassword: ${Seed__DemoPassword:-}
+      Cors__AllowedOrigins: ${Cors__AllowedOrigins:-http://localhost:4200}
     volumes:
       - apikeys:/run/keys:ro
     restart: unless-stopped

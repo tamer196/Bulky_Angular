@@ -1,112 +1,82 @@
-﻿using BulkyBook.DataAccess.Repositiry.IRepository;
-using BulkyBook.Models;
+using BulkyBook.DataAccess.Repositiry.IRepository;
+using BulkyBookWeb.Contracts;
 using BulkyBooks.DataAcces.Data;
-using BulkyBooks.DataAccess.Repositiry.IRepository;
 using BulkyBooks.Models;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 
 namespace BulkyBooksWeb.Controllers
 {
-    [Authorize]
-    [Route("api/[controller]")]
+    /// <summary>Book categories. Reading is public (the storefront filters by category); changing them needs the Admin or Employee role.</summary>
     [ApiController]
-    public class CategoryController : ControllerBase
+    [Route("api/categories")]
+    public class CategoryController : BulkyBookWeb.Controllers.ApiControllerBase
     {
-        private IUnitOfWork _unitOfWork;
-        public CategoryController(IUnitOfWork unitOfWork)
+        private readonly IUnitOfWork _unitOfWork;
+        private readonly ApplicationDbContext _db;
+
+        public CategoryController(IUnitOfWork unitOfWork, ApplicationDbContext db)
         {
             _unitOfWork = unitOfWork;
+            _db = db;
         }
 
-        [HttpGet(Name = "GetCategories")]
-        public IActionResult Get()
+        [HttpGet(Name = "ListCategories")]
+        [AllowAnonymous]
+        public ActionResult<PagedResponse<Category>> List([FromQuery] PageQuery paging)
         {
-            try
-            {
-                var categories = _unitOfWork.category.GetAll().ToList();
-                return Ok(categories);
-            }
-            catch (Exception ex)
-            {
-                return StatusCode(StatusCodes.Status500InternalServerError, "Failed to retrieve categories. " + ex.Message);
-            }
+            var (items, total) = _unitOfWork.category.GetPage(c => c.DisplayOrder, paging.Page, paging.PageSize);
+            return new PagedResponse<Category>(items, paging.Page, paging.PageSize, total);
         }
 
-        [HttpPost("Create", Name = "CreateCategory")]
-        public IActionResult Create([FromBody] Category category)
+        [HttpGet("{id:int}", Name = "GetCategory")]
+        [AllowAnonymous]
+        public ActionResult<Category> Get(int id)
         {
-            try
-            {
-                if (category == null || string.IsNullOrEmpty(category.Name) || category.DisplayOrder <= 0)
-                    return BadRequest("Invalid category data.");
-
-                _unitOfWork.category.Add(category);
-                _unitOfWork.Save();
-
-                return Ok();
-            }
-            catch (Exception ex)
-            {
-                return StatusCode(StatusCodes.Status500InternalServerError, "Failed to create category. " + ex.Message);
-            }
+            var category = _unitOfWork.category.Get(c => c.Id == id);
+            return category is null ? NotFound() : category;
         }
 
-        [HttpPost("Update", Name = "UpdateCategory")]
-        public IActionResult Update([FromBody] Category category)
+        [HttpPost(Name = "CreateCategory")]
+        [Authorize(Policy = Policies.CatalogueManager)]
+        public ActionResult<Category> Create([FromBody] CategoryRequest request)
         {
-            try
-            {
-                if (category == null || string.IsNullOrEmpty(category.Name) || category.DisplayOrder <= 0)
-                    return BadRequest("Invalid category data.");
-
-                // Validate if the ID is not zero
-                if (category.Id == 0)
-                {
-                    return BadRequest("Product ID cannot be zero.");
-                }
-
-                // Check if the product exists
-                var existingCategory = _unitOfWork.category.Get(cat => cat.Id == category.Id);
-                if (existingCategory == null)
-                {
-                    return NotFound("Category not found.");
-                }
-
-                _unitOfWork.Detach(existingCategory);
-                _unitOfWork.category.Update(category);
-                _unitOfWork.Save();
-
-                return Ok();
-            }
-            catch (Exception ex)
-            {
-                return StatusCode(StatusCodes.Status500InternalServerError, "Failed to update category. " + ex.Message);
-            }
+            var category = new Category { Name = request.Name, DisplayOrder = request.DisplayOrder };
+            _unitOfWork.category.Add(category);
+            _unitOfWork.Save();
+            return CreatedAtRoute("GetCategory", new { id = category.Id }, category);
         }
 
+        [HttpPut("{id:int}", Name = "UpdateCategory")]
+        [Authorize(Policy = Policies.CatalogueManager)]
+        public ActionResult<Category> Update(int id, [FromBody] CategoryRequest request)
+        {
+            var category = _unitOfWork.category.Get(c => c.Id == id, tracked: true);
+            if (category is null)
+                return NotFound();
 
-        [HttpDelete("Delete", Name = "DeleteCategory")]
+            category.Name = request.Name;
+            category.DisplayOrder = request.DisplayOrder;
+            _unitOfWork.Save();
+            return category;
+        }
+
+        [HttpDelete("{id:int}", Name = "DeleteCategory")]
+        [Authorize(Policy = Policies.CatalogueManager)]
         public IActionResult Delete(int id)
         {
-            try
-            {
-                var category = _unitOfWork.category.Get(cat => cat.Id == id);
+            var category = _unitOfWork.category.Get(c => c.Id == id, tracked: true);
+            if (category is null)
+                return NotFound();
 
-                if (category == null)
-                    return NotFound("Category not found.");
+            // The database cascades deletes from a category to its books, so the API refuses while any book uses it.
+            if (_db.Product.Any(p => p.CategoryId == id))
+                return Conflict("The category is in use", "Books still use this category. Move or delete them first.");
 
-                _unitOfWork.category.Remove(category);
-                _unitOfWork.Save();
+            _unitOfWork.category.Remove(category);
+            _unitOfWork.Save();
 
-                return Ok();
-            }
-            catch (Exception ex)
-            {
-                return StatusCode(StatusCodes.Status500InternalServerError, "Failed to delete category. " + ex.Message);
-            }
+            return NoContent();
         }
-
     }
 }

@@ -17,6 +17,22 @@ docker compose up --build
 - The first start can take several minutes on a slow machine (SQL Server starts, then the migrations run). Restarts are quick and change nothing.
 - Stop and wipe everything (database and generated keys): `docker compose down -v`.
 
+## API overview
+
+Errors are RFC 9457 problem details (`application/problem+json`). Lists are paged (`?page=1&pageSize=20`, at most 100) and return `{ items, page, pageSize, totalCount }`. Sign in with `POST /api/authentication/login` and send `Authorization: Bearer <token>` (tokens live 60 minutes).
+
+| Resource | Endpoints | Who |
+|---|---|---|
+| Authentication | `POST /api/authentication/login`, `POST /api/authentication/register` | Anyone. Anyone can register a Customer; Admin, Employee and Company accounts can only be created by a signed-in Admin. |
+| Books | `GET /api/products` (`?categoryId=`), `GET /api/products/{id}` | Anyone |
+| | `POST /api/products`, `PUT /api/products/{id}`, `DELETE /api/products/{id}` | Admin or Employee. A book in a cart or on an order cannot be deleted (409). |
+| Categories | `GET /api/categories`, `GET /api/categories/{id}` | Anyone |
+| | `POST /api/categories`, `PUT /api/categories/{id}`, `DELETE /api/categories/{id}` | Admin or Employee. A category that books use cannot be deleted (409). |
+| Companies | `GET/POST /api/companies`, `GET/PUT/DELETE /api/companies/{id}` | Admin or Employee. A company with users cannot be deleted (409). |
+| Cart | `GET /api/cart`, `POST /api/cart/items`, `PUT /api/cart/items/{id}`, `DELETE /api/cart/items/{id}` | Any signed-in user, own items only (another user's item is a 404). |
+| Roles | `GET/POST /api/roles`, `PUT/DELETE /api/roles/{id}` | Admin. The four built-in roles cannot be renamed or deleted. |
+| Health | `GET /health/live`, `GET /health/ready` | Anyone |
+
 ## Configuration
 
 Configuration comes from `appsettings.json` (non-secret defaults only) and from environment variables. **Secrets are never committed.**
@@ -30,6 +46,7 @@ Configuration comes from `appsettings.json` (non-secret defaults only) and from 
 | `Database:MigrateOnStart` | `Database__MigrateOnStart` | `true` applies the EF Core migrations and creates the four roles (Customer, Company, Admin, Employee) on start. Default `false`. |
 | `Seed:SampleData` | `Seed__SampleData` | `true` loads invented categories, 24 books with cover images and 2 companies. Only what is missing is added, so restarts change nothing. Default `false`. |
 | `Seed:DemoUsers` | `Seed__DemoUsers` | `true` creates the demo accounts `admin@`, `employee@`, `company@` and `customer@example.com`. Default `false`. |
+| `Cors:AllowedOrigins` | `Cors__AllowedOrigins` | Front-end origin(s) that may call the API from a browser, comma separated. Nothing configured means no cross-origin access. Compose defaults to `http://localhost:4200`. |
 | `Seed:DemoPassword` | `Seed__DemoPassword` | Shared password of the demo accounts (at least 12 characters). **Required** when `Seed__DemoUsers` is `true`. |
 
 ### Sample data and demo users
