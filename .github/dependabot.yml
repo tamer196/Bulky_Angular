@@ -17,7 +17,7 @@ updates:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
   - package-ecosystem: docker
-    directory: /
+    directory: /BulkyWeb   # the Dockerfile lives in BulkyWeb/ (PORT-29), not at the repo root
     schedule: { interval: monthly }
     cooldown: { default-days: 7 }
     ignore:   # stay on the .NET 10 LTS line; a major move is a planned task (Project Handbook: .NET 10 LTS)
